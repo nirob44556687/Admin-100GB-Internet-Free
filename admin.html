@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Admin Panel</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f6f8; margin: 0; padding-bottom: 70px; }
+        
+        .header { background: #fff; padding: 15px; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;}
+        .header h2 { margin: 0; font-size: 18px; color: #333; }
+        
+        /* Search & Export Bar */
+        .controls { display: flex; gap: 10px; }
+        .search-box { flex: 1; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; }
+        .export-btn { background: #2e7d32; color: white; border: none; padding: 8px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+        
+        /* Tabs */
+        .tabs { display: flex; gap: 5px; overflow-x: auto; background: white; padding: 5px 15px; border-bottom: 1px solid #eee; }
+        .tab-btn { padding: 6px 12px; border: none; background: #f0f0f0; border-radius: 20px; font-size: 11px; font-weight: bold; cursor: pointer; white-space: nowrap; }
+        .tab-btn.active { background: #333; color: white; }
+
+        /* List */
+        .list-container { padding: 10px 15px; }
+        .card { background: white; padding: 15px; border-radius: 12px; margin-bottom: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.03); position: relative; }
+        .card-header { display: flex; justify-content: space-between; align-items: start; }
+        .phone { font-size: 16px; font-weight: bold; color: #333; }
+        .ip { font-size: 10px; color: #888; background: #eee; padding: 2px 5px; border-radius: 4px; display: inline-block; margin-top: 2px; }
+        .date { font-size: 11px; color: #aaa; margin-top: 2px; }
+        
+        .delete-btn { background: #ffebee; color: #d32f2f; border: none; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; position: absolute; top: 15px; right: 15px; }
+
+        /* Settings Page */
+        .settings-box { background: white; padding: 20px; margin: 20px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .input-group { margin-bottom: 15px; }
+        .input-group label { display: block; font-size: 12px; font-weight: bold; margin-bottom: 5px; color: #555; }
+        .input-group input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; }
+        .save-btn { width: 100%; background: #1565c0; color: white; padding: 10px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+
+        /* Bottom Nav */
+        .nav { position: fixed; bottom: 0; width: 100%; background: white; display: flex; justify-content: space-around; padding: 10px 0; border-top: 1px solid #ddd; z-index: 100; }
+        .nav-item { text-align: center; font-size: 10px; color: #888; cursor: pointer; }
+        .nav-item i { font-size: 20px; display: block; margin-bottom: 2px; }
+        .nav-item.active { color: #d32f2f; font-weight: bold; }
+        
+        .page { display: none; } .page.active { display: block; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="header-top">
+            <h2 id="pageTitle">User Management</h2>
+        </div>
+        <div class="controls" id="searchControls">
+            <input type="text" class="search-box" id="searchInput" placeholder="Search number..." onkeyup="filterList()">
+            <button class="export-btn" onclick="exportToCSV()"><i class="fas fa-file-excel"></i> Export</button>
+        </div>
+    </div>
+
+    <!-- TABS -->
+    <div class="tabs" id="filterTabs">
+        <button class="tab-btn active" onclick="setFilter('all')">All</button>
+        <button class="tab-btn" onclick="setFilter('whatsapp')">WhatsApp</button>
+        <button class="tab-btn" onclick="setFilter('facebook')">Facebook</button>
+    </div>
+
+    <!-- USERS PAGE -->
+    <div id="usersPage" class="page active">
+        <div class="list-container" id="dataList">
+            <p style="text-align:center">Loading...</p>
+        </div>
+    </div>
+
+    <!-- SETTINGS PAGE -->
+    <div id="settingsPage" class="page">
+        <div class="settings-box">
+            <h3>App Configuration</h3>
+            <div class="input-group">
+                <label>Verification Link (Dynamic)</label>
+                <input type="text" id="verifyLinkInput" placeholder="https://yourlink.com">
+            </div>
+            <button class="save-btn" onclick="saveSettings()">Save Changes</button>
+            <p id="saveMsg" style="text-align:center; font-size:12px; margin-top:10px; color:green;"></p>
+        </div>
+    </div>
+
+    <!-- NAV -->
+    <div class="nav">
+        <div class="nav-item active" onclick="nav('users', this)"><i class="fas fa-users"></i> Users</div>
+        <div class="nav-item" onclick="nav('settings', this)"><i class="fas fa-cog"></i> Settings</div>
+    </div>
+
+<script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBJWVPWiqI4W0UZVjJQNQ0zaTWy1AmFiEs",
+      authDomain: "referincome246.firebaseapp.com",
+      databaseURL: "https://referincome246-default-rtdb.firebaseio.com",
+      projectId: "referincome246",
+      storageBucket: "referincome246.firebasestorage.app",
+      messagingSenderId: "156798196705",
+      appId: "1:156798196705:web:7111fb80f2077aa60190a0"
+    };
+
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let allUsers = [];
+    let currentFilter = 'all';
+
+    // 1. Fetch Users
+    db.ref('users').on('value', (snapshot) => {
+        const data = snapshot.val();
+        if(data) {
+            // Convert Object to Array with Key
+            allUsers = Object.keys(data).map(key => ({...data[key], key: key})).reverse();
+            renderList();
+        } else {
+            document.getElementById('dataList').innerHTML = "<p style='text-align:center'>No Data</p>";
+            allUsers = [];
+        }
+    });
+
+    // 2. Fetch Current Link Setting
+    db.ref('settings/verificationLink').on('value', (snapshot) => {
+        if(snapshot.val()) {
+            document.getElementById('verifyLinkInput').value = snapshot.val();
+        }
+    });
+
+    function renderList() {
+        const list = document.getElementById('dataList');
+        const search = document.getElementById('searchInput').value.toLowerCase();
+        list.innerHTML = "";
+
+        allUsers.forEach(user => {
+            // Filter Logic
+            if(currentFilter !== 'all') {
+                if(!user.platforms || !user.platforms[currentFilter]) return;
+            }
+            // Search Logic
+            if(search && !user.phone.includes(search)) return;
+
+            const card = document.createElement('div');
+            card.className = "card";
+            card.innerHTML = `
+                <div class="card-header">
+                    <div>
+                        <div class="phone">${user.phone}</div>
+                        <div class="ip">IP: ${user.ip || 'Unknown'}</div>
+                        <div class="date">${user.date}</div>
+                    </div>
+                    <button class="delete-btn" onclick="deleteUser('${user.key}')"><i class="fas fa-trash"></i></button>
+                </div>
+                <div style="margin-top:10px; font-size:12px; color:#555;">
+                    Shares: <b>${user.shareCount || 0}</b> | Clicks: <b>${user.linkClickCount || 0}</b>
+                </div>
+            `;
+            list.appendChild(card);
+        });
+    }
+
+    // --- ACTIONS ---
+
+    function filterList() {
+        renderList();
+    }
+
+    function setFilter(type) {
+        currentFilter = type;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+        renderList();
+    }
+
+    function deleteUser(key) {
+        if(confirm("Are you sure you want to delete this user?")) {
+            db.ref('users/' + key).remove();
+        }
+    }
+
+    function saveSettings() {
+        const link = document.getElementById('verifyLinkInput').value;
+        if(link) {
+            db.ref('settings/verificationLink').set(link)
+                .then(() => {
+                    const msg = document.getElementById('saveMsg');
+                    msg.innerText = "Link Updated Successfully!";
+                    setTimeout(() => msg.innerText = "", 2000);
+                });
+        }
+    }
+
+    function exportToCSV() {
+        if(allUsers.length === 0) { alert("No data to export!"); return; }
+        
+        let csvContent = "data:text/csv;charset=utf-8,";
+        csvContent += "Phone,Date,IP,Share Count,Click Count\n"; // Header
+
+        allUsers.forEach(user => {
+            const row = `${user.phone},${user.date.replace(/,/g, '')},${user.ip},${user.shareCount || 0},${user.linkClickCount || 0}`;
+            csvContent += row + "\n";
+        });
+
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "user_data.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function nav(page, el) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.getElementById(page + 'Page').classList.add('active');
+        
+        document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+        el.classList.add('active');
+
+        // Toggle UI elements based on page
+        const isUsers = page === 'users';
+        document.getElementById('searchControls').style.display = isUsers ? 'flex' : 'none';
+        document.getElementById('filterTabs').style.display = isUsers ? 'flex' : 'none';
+        document.getElementById('pageTitle').innerText = isUsers ? 'User Management' : 'Settings';
+    }
+</script>
+</body>
+</html>
